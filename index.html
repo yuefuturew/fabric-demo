@@ -392,12 +392,13 @@ function updateShirtFigure(){ if(!shTheta||!shTheta0)return; const t=shTheta,t0=
 
 /* ============================================================= precomputed gallery ============================================ */
 function buildGallery(ref){const order=['skirt','shirt','pants','dress'];const box=$('#gal');box.innerHTML='';
-  let maxerr=0; order.forEach(g=>{const t=ref[g];if(!t)return;Object.values(t).forEach(v=>{if(isFinite(v.init))maxerr=Math.max(maxerr,v.init);if(isFinite(v.fit))maxerr=Math.max(maxerr,v.fit);});});
+  const fin=Number.isFinite;
+  let maxerr=0; order.forEach(g=>{const t=ref[g];if(!t)return;Object.values(t).forEach(v=>{if(fin(v.init))maxerr=Math.max(maxerr,v.init);if(fin(v.fit))maxerr=Math.max(maxerr,v.fit);});});
   maxerr=Math.min(maxerr,18);
   order.forEach(g=>{const t=ref[g];if(!t)return;const starts=['neutral','local_linear','retrieval','learned'].filter(k=>t[k]);
     let rows=starts.map(k=>{const v=t[k];const win=k==='learned';
-      const iw=isFinite(v.init)?clamp(v.init/maxerr*100,2,100):0, fw=isFinite(v.fit)?clamp(v.fit/maxerr*100,2,100):0;
-      const itxt=isFinite(v.init)?v.init.toFixed(1):'—', ftxt=isFinite(v.fit)?v.fit.toFixed(2):'—';
+      const iw=fin(v.init)?clamp(v.init/maxerr*100,2,100):0, fw=fin(v.fit)?clamp(v.fit/maxerr*100,2,100):0;
+      const itxt=fin(v.init)?v.init.toFixed(1):'—', ftxt=fin(v.fit)?v.fit.toFixed(2):'—';
       return `<div class="lab ${win?'win':''}">${v.label}</div>
         <div class="ib"><div class="seg init" style="width:${iw}%"></div><div class="seg fit" style="width:${fw}%"></div>
         <div class="txt">${itxt} → <b>${ftxt}</b> cm · ${Math.round(v.succ*100)}%</div></div>`;}).join('');

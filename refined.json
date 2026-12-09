@@ -79,7 +79,7 @@
  },
  "dress": {
   "neutral": {
-   "init": NaN,
+   "init": null,
    "fit": 1.91,
    "succ": 0.531,
    "label": "Neutral"
