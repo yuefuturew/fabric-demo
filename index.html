@@ -192,7 +192,7 @@ function initSkirt(){ NF=M.nfront; NB=M.nback; back=M.h0.slice(NF); front=M.h0.s
   buildHem(); document.querySelectorAll('[data-sk]').forEach(b=>b.onclick=()=>applySkPreset(b.dataset.sk)); }
 function buildHem(){const svg=$('#hem');let g='';
   for(let k=0;k<=4;k++){const y=HY0+(HY1-HY0)*k/4;g+=`<line x1="${HX0}" y1="${y}" x2="${HX1}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>`;}
-  g+=`<text x="${HX0}" y="${HY0-6}" fill="var(--muted)" font-size="10" font-family="var(--mono)">front hem — drag the dots (up = shorter · down = longer)</text>`;
+  g+=`<text x="${HX0}" y="${HY0-6}" fill="var(--muted)" font-size="10" font-family="var(--mono)">front hem — drag anywhere here (up = shorter · down = longer)</text>`;
   g+=`<path id="h-neutral" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="5 5"/>`;
   g+=`<path id="h-repro" fill="none" stroke="var(--accent)" stroke-width="2.4"/>`;
   g+=`<path id="h-target" fill="none" stroke="var(--edit)" stroke-width="2.4"/><g id="h-handles"></g>`;
@@ -200,9 +200,9 @@ function buildHem(){const svg=$('#hem');let g='';
   $('#h-neutral').setAttribute('d',path(neu.map((_,i)=>hx(i)),neu.map(hy)));
   const hg=$('#h-handles');
   for(let i=0;i<NF;i++){const c=document.createElementNS(svgNS,'circle');
-    c.setAttribute('r',i%3===0?'5.5':'3.5'); c.setAttribute('cx',hx(i)); c.setAttribute('fill','var(--edit)');
-    c.setAttribute('stroke','var(--panel)'); c.setAttribute('stroke-width','1.4'); c.style.cursor='ns-resize';
-    c.dataset.i=i; hg.appendChild(c); c.addEventListener('pointerdown',e=>startDrag(e,$('#hem'),i=>front,(i,v)=>{front[i]=clamp(v,VMIN,VMAX);},hyInv));}
+    c.setAttribute('r',i%3===0?'6':'4.5'); c.setAttribute('cx',hx(i)); c.setAttribute('fill','var(--edit)');
+    c.setAttribute('stroke','var(--panel)'); c.setAttribute('stroke-width','1.4'); c.dataset.i=i; hg.appendChild(c);}
+  makeDraggable(svg,(c,py)=>{front[+c.dataset.i]=clamp(hyInv(py),VMIN,VMAX);});
 }
 function drawHem(repro){$('#h-target').setAttribute('d',path(front.map((_,i)=>hx(i)),front.map(hy)));
   document.querySelectorAll('#h-handles circle').forEach((c,i)=>c.setAttribute('cy',hy(front[i])));
@@ -247,11 +247,10 @@ function buildShirtView(row){const svg=row.svg;let g='';
   svg.querySelector('.s-neu-h').setAttribute('d',path(row.hem.map((_,i)=>sx(i,nH)),row.hem.map(ix=>syv(neu[ix]))));
   const hg=svg.querySelector('.s-hand');
   const addH=(ixArr,n)=>ixArr.forEach((ix,i)=>{const c=document.createElementNS(svgNS,'circle');
-    c.setAttribute('r',i%4===0?'4.6':'3.1'); c.setAttribute('cx',sx(i,n)); c.setAttribute('fill','var(--edit)');
-    c.setAttribute('stroke','var(--panel)'); c.setAttribute('stroke-width','1.3'); c.style.cursor='ns-resize';
-    c.dataset.ix=ix; hg.appendChild(c);
-    c.addEventListener('pointerdown',e=>startDrag(e,svg,()=>shH,(k,v)=>{shH[k]=clamp(v,SVMIN,SVMAX);},syInv));});
+    c.setAttribute('r',i%4===0?'5':'4'); c.setAttribute('cx',sx(i,n)); c.setAttribute('fill','var(--edit)');
+    c.setAttribute('stroke','var(--panel)'); c.setAttribute('stroke-width','1.3'); c.dataset.ix=ix; hg.appendChild(c);});
   addH(row.neck,nN); addH(row.hem,nH);
+  makeDraggable(svg,(c,py)=>{shH[+c.dataset.ix]=clamp(syInv(py),SVMIN,SVMAX);});
 }
 function drawShirt(repro){SHROWS.forEach(row=>{const svg=row.svg,nN=row.neck.length,nH=row.hem.length;
   svg.querySelector('.s-tgt-n').setAttribute('d',path(row.neck.map((_,i)=>sx(i,nN)),row.neck.map(ix=>syv(shH[ix]))));
@@ -270,13 +269,17 @@ function applyShPreset(k){const t0=shTheta0.slice();const LO=SHM.LO,HI=SHM.HI;le
   shH=predict(SHM.fwd,t).map(v=>clamp(v,SVMIN,SVMAX)); drawShirt(); recompute();
 }
 
-/* ---------------- shared pointer drag ---------------- */
-let dragState=null;
-function toSvgY(svg,cy){const p=svg.createSVGPoint();p.x=0;p.y=cy;return p.matrixTransform(svg.getScreenCTM().inverse()).y;}
-function startDrag(e,svg,getArr,set,inv){dragState={svg,set,inv,key:+ (e.target.dataset.i??e.target.dataset.ix)};
-  e.target.setPointerCapture(e.pointerId); addEventListener('pointermove',onDrag); addEventListener('pointerup',endDrag);}
-function onDrag(e){if(!dragState)return;const v=dragState.inv(toSvgY(dragState.svg,e.clientY));dragState.set(dragState.key,v);recompute();}
-function endDrag(){dragState=null;removeEventListener('pointermove',onDrag);removeEventListener('pointerup',endDrag);}
+/* ---------------- shared pointer drag: grab the NEAREST handle from anywhere in the editor ---------------- */
+let drag=null;  // {svg, circle, write}
+function svgPt(svg,cx,cy){const p=svg.createSVGPoint();p.x=cx;p.y=cy;return p.matrixTransform(svg.getScreenCTM().inverse());}
+function nearestCircle(svg,pt){let best=null,bd=1e18;svg.querySelectorAll('circle[data-i],circle[data-ix]').forEach(c=>{
+  const dx=+c.getAttribute('cx')-pt.x,dy=+c.getAttribute('cy')-pt.y,d=dx*dx+dy*dy;if(d<bd){bd=d;best=c;}});return best;}
+function makeDraggable(svg,write){svg.style.cursor='ns-resize';
+  svg.addEventListener('pointerdown',e=>{const pt=svgPt(svg,e.clientX,e.clientY);const c=nearestCircle(svg,pt);if(!c)return;
+    drag={svg,circle:c,write};try{svg.setPointerCapture(e.pointerId);}catch(_){}
+    write(c,pt.y);recompute();e.preventDefault();});}
+addEventListener('pointermove',e=>{if(!drag)return;const pt=svgPt(drag.svg,e.clientX,e.clientY);drag.write(drag.circle,pt.y);recompute();});
+addEventListener('pointerup',()=>{drag=null;});
 
 /* ---------------- predicted 2-D panel (skirt) ---------------- */
 const PV=()=>M.panel.verts;
