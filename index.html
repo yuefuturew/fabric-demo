@@ -1,266 +1,420 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Garment Editing Studio</title>
-<meta name="description" content="Pick a base garment on the body, drag a point to edit it, and watch the 2-D sewing panels update live.">
+<title>Learned Initialization Studio</title>
+<meta name="description" content="Sculpt a target boundary on the dressed figure; the trained model predicts the sewing-pattern edit live, with no simulation. Precomputed simulation-refined results are shown beside it.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
   :root{ --paper:#edeae3; --panel:#f7f6f2; --ink:#1b2130; --muted:#5c6472; --line:#c9c6bd;
-    --scene:#e4e0d6; --skin:#c8b6a6; --cloth:#5aa0bf; --edit:#c0392b; --base:#9aa0ab; --grid:#d3d0c7; --accent:#2a7d55;
+    --scene:#e4e0d6; --skin:#c8b6a6; --cloth:#5aa0bf; --cloth2:#c6824e; --edit:#c0392b; --base:#9aa0ab; --grid:#d3d0c7; --accent:#2a7d55; --warn:#b5651d;
     --fs:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace; }
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
     --paper:#14161b; --panel:#1d2026; --ink:#e7e8ea; --muted:#9aa0ab; --line:#333842; --scene:#20242b; --skin:#8a7868;
-    --cloth:#5aa0bf; --edit:#e8604f; --base:#79818f; --grid:#2a2e36; --accent:#3fa06d; color-scheme:dark;}}
+    --cloth:#5aa0bf; --cloth2:#d08f5c; --edit:#e8604f; --base:#79818f; --grid:#2a2e36; --accent:#3fa06d; --warn:#d08f5c; color-scheme:dark;}}
   :root[data-theme="dark"]{ --paper:#14161b; --panel:#1d2026; --ink:#e7e8ea; --muted:#9aa0ab; --line:#333842; --scene:#20242b;
-    --skin:#8a7868; --cloth:#5aa0bf; --edit:#e8604f; --base:#79818f; --grid:#2a2e36; --accent:#3fa06d; color-scheme:dark;}
+    --skin:#8a7868; --cloth:#5aa0bf; --cloth2:#d08f5c; --edit:#e8604f; --base:#79818f; --grid:#2a2e36; --accent:#3fa06d; --warn:#d08f5c; color-scheme:dark;}
   *{box-sizing:border-box} body{background:var(--paper);color:var(--ink);font-family:var(--fs);line-height:1.45;margin:0}
-  .wrap{max-width:1180px;margin:0 auto;padding:20px 16px env(safe-area-inset-bottom,16px)}
-  h1{font-size:1.4rem;margin:0 0 2px} header p{margin:0;color:var(--muted);font-size:.9rem;max-width:80ch}
-  .tabs{display:flex;gap:8px;margin:14px 0}
-  .tabs button{font:600 .92rem var(--fs);padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink);cursor:pointer}
-  .tabs button[aria-selected=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
-  .tabs button:disabled{opacity:.5;cursor:default}
-  .layout{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}
-  @media(max-width:760px){.layout{grid-template-columns:1fr}}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
-  .stage{position:relative;width:100%;aspect-ratio:3/4;background:var(--scene);border-radius:9px;overflow:hidden;touch-action:none}
+  .wrap{max-width:1280px;margin:0 auto;padding:20px 16px env(safe-area-inset-bottom,16px)}
+  h1{font-size:1.4rem;margin:0 0 2px} header p{margin:0;color:var(--muted);font-size:.9rem;max-width:92ch}
+  .tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+  .tag{font:600 .68rem var(--mono);letter-spacing:.04em;text-transform:uppercase;padding:3px 9px;border-radius:999px;border:1px solid}
+  .tag.live{color:var(--accent);border-color:var(--accent)} .tag.pre{color:var(--warn);border-color:var(--warn)}
+  .layout{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:16px}
+  @media(max-width:880px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px}
+  .card h2{font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 7px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .stage{position:relative;width:100%;aspect-ratio:4/5;background:var(--scene);border-radius:9px;overflow:hidden;touch-action:none}
   .stage canvas{display:block;width:100%;height:100%}
-  .handle{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:var(--edit);
-    border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.4);cursor:grab;z-index:4;touch-action:none;display:none}
-  .handle b{color:#fff;font-size:14px;line-height:26px;display:block;text-align:center;font-weight:700}
-  .hint{position:absolute;left:10px;bottom:10px;font:.72rem/1.3 var(--mono);color:var(--muted);
-    background:color-mix(in srgb,var(--panel) 82%,transparent);padding:4px 8px;border-radius:7px;z-index:3}
-  h2{font-size:.96rem;margin:2px 2px 8px}
-  .panelrow{display:flex;gap:10px;flex-wrap:wrap}
-  .panelrow svg{flex:1 1 150px;min-width:130px;height:auto;background:var(--scene);border:1px solid var(--line);border-radius:8px}
-  .readout{margin-top:10px;font:.82rem var(--mono);color:var(--muted)}
-  .readout b{color:var(--accent)}
-  .note{margin-top:14px;font-size:.8rem;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;max-width:84ch}
-  .note b{color:var(--ink)} .loading{padding:40px;text-align:center;color:var(--muted)}
+  .badge{position:absolute;left:10px;bottom:10px;font:.67rem/1.3 var(--mono);color:var(--muted);
+    background:color-mix(in srgb,var(--panel) 85%,transparent);padding:4px 8px;border-radius:7px;z-index:3;max-width:72%}
+  svg{display:block;width:100%;height:auto;touch-action:none}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:.76rem;color:var(--muted);margin-top:6px}
+  .legend i{display:inline-block;width:18px;height:0;border-top-width:3px;border-top-style:solid;vertical-align:middle;margin-right:5px}
+  .seg-tog{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg-tog button{border:0;border-radius:0;background:var(--panel);padding:6px 14px;font:600 .8rem var(--fs);color:var(--muted);cursor:pointer}
+  .seg-tog button.on{background:var(--edit);color:#fff}
+  .controls{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+  button{font:600 .82rem var(--fs);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
+  button:hover{border-color:var(--accent)} button.primary{background:var(--edit);color:#fff;border-color:var(--edit)}
+  .hid{display:none !important}
+  .params{display:flex;flex-direction:column;gap:9px;margin-top:4px}
+  .prow{display:grid;grid-template-columns:174px 1fr 64px;align-items:center;gap:9px}
+  @media(max-width:420px){.prow{grid-template-columns:118px 1fr 56px}}
+  .prow .nm{font-size:.78rem;color:var(--muted)} .prow .val{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+  .bar{position:relative;height:7px;background:var(--grid);border-radius:999px}
+  .bar .fill{position:absolute;inset:0 auto 0 0;background:var(--edit);border-radius:999px;opacity:.28}
+  .bar .dot{position:absolute;top:50%;width:11px;height:11px;border-radius:50%;background:var(--edit);transform:translate(-50%,-50%);border:2px solid var(--panel)}
+  .readout{display:flex;flex-wrap:wrap;gap:14px;margin-top:11px;font-size:.84rem} .readout b{font-family:var(--mono)}
+  .flag{color:var(--warn);font-family:var(--mono);font-size:.76rem}
+  .gal{display:flex;flex-direction:column;gap:9px}
+  .ex{border:1px solid var(--line);border-radius:9px;padding:9px 10px;background:var(--scene)}
+  .ex .top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+  .ex .top b{font-size:.9rem} .ex .top span{font:.72rem var(--mono);color:var(--muted)}
+  .track{display:grid;grid-template-columns:62px 1fr;gap:6px 8px;align-items:center;font:.74rem var(--mono)}
+  .track .lab{color:var(--muted)} .track .lab.win{color:var(--accent);font-weight:600}
+  .ib{position:relative;height:16px;background:var(--grid);border-radius:4px;overflow:hidden}
+  .ib .seg{position:absolute;top:0;bottom:0;border-radius:4px}
+  .ib .init{background:color-mix(in srgb,var(--base) 70%,transparent)} .ib .fit{background:var(--accent);opacity:.85}
+  .ib .txt{position:absolute;right:5px;top:1px;font-size:.68rem;color:var(--ink)}
+  .note{margin-top:4px;font-size:.8rem;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;max-width:96ch}
+  .note b{color:var(--ink)} .loading{padding:36px;text-align:center;color:var(--muted)}
 </style>
 
 <div class="wrap">
   <header>
-    <h1>Garment Editing Studio</h1>
-    <p>Pick a base garment on the body, grab the red handle and drag to edit it (hemline, neckline, sleeve). Each pose is a
-       real cloth simulation — dragging snaps to the nearest precomputed drape — and the flat sewing panels on the right
-       redraw as you edit. Drag the background to rotate · scroll to zoom.</p>
+    <h1>Learned Initialization Studio</h1>
+    <p>Sculpt the <b>target boundary</b> you want — a skirt hemline, or a shirt neckline and hem. The trained model predicts
+       the sewing-pattern edit that produces it, <b>live in your browser, with no cloth simulation and no precomputed grid</b>.
+       This is the paper's learned <i>initializer</i>. Beside it are a few <b>precomputed</b> results where the slow
+       simulation correction refines each start to the final garment.</p>
+    <div class="tags"><span class="tag live">Interactive · learned init · no simulator</span>
+      <span class="tag pre">Gallery · precomputed simulation-refined</span></div>
   </header>
-  <div class="tabs" id="tabs">
-    <button data-g="skirt" aria-selected="true">Skirt</button>
-    <button data-g="top">Top</button>
-    <button data-g="pants" disabled title="coming soon">Pants (soon)</button>
-  </div>
+
   <div class="layout">
-    <div class="card"><div class="stage" id="stage"><div class="hint" id="hint"></div>
-      <div class="handle" id="hA"><b>↕</b></div><div class="handle" id="hB"><b>↕</b></div></div></div>
-    <div class="card"><h2 id="ptitle">Flat sewing panels</h2><div class="panelrow" id="panels"></div>
-      <div class="readout" id="readout"></div></div>
+    <!-- LEFT: live interactive learned init -->
+    <div>
+      <div class="card">
+        <h2>Dressed figure
+          <span class="seg-tog" id="gtog"><button data-g="skirt" class="on">Edit skirt</button><button data-g="shirt">Edit shirt</button></span>
+        </h2>
+        <div class="stage" id="stage"><div class="badge">3-D figure previews your target · drag background to rotate</div></div>
+      </div>
+
+      <!-- skirt editor -->
+      <div class="card" id="ed-skirt">
+        <h2>Skirt · drag the hemline</h2>
+        <svg id="hem" viewBox="0 0 480 220" preserveAspectRatio="xMidYMid meet" aria-label="front hemline editor"></svg>
+        <div class="legend">
+          <span><i style="border-color:var(--base);border-top-style:dashed"></i>neutral</span>
+          <span><i style="border-color:var(--edit)"></i>your target</span>
+          <span><i style="border-color:var(--accent)"></i>model reproduces</span>
+        </div>
+        <div class="controls">
+          <button class="primary" data-sk="scoop">Front scoop</button>
+          <button data-sk="deep">Deep centre</button>
+          <button data-sk="asym">Asymmetric</button>
+          <button data-sk="long">Lengthen</button>
+          <button data-sk="neutral">Reset</button>
+        </div>
+      </div>
+
+      <!-- shirt editor -->
+      <div class="card hid" id="ed-shirt">
+        <h2>Shirt · drag the neckline &amp; hem</h2>
+        <svg id="shF" viewBox="0 0 480 196" preserveAspectRatio="xMidYMid meet" aria-label="shirt front boundary editor"></svg>
+        <svg id="shB" viewBox="0 0 480 196" preserveAspectRatio="xMidYMid meet" aria-label="shirt back boundary editor"></svg>
+        <div class="legend">
+          <span><i style="border-color:var(--base);border-top-style:dashed"></i>neutral</span>
+          <span><i style="border-color:var(--edit)"></i>your target</span>
+          <span><i style="border-color:var(--accent)"></i>model reproduces</span>
+          <span>upper line = neckline · lower line = hem/armhole</span>
+        </div>
+        <div class="controls">
+          <button class="primary" data-sh="vneck">Deep V-neck</button>
+          <button data-sh="scoopback">Low back</button>
+          <button data-sh="wide">Wider neck</button>
+          <button data-sh="crop">Crop hem</button>
+          <button data-sh="neutral">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: learned-init output + precomputed gallery -->
+    <div>
+      <div class="card">
+        <h2>Learned initialization — predicted pattern (live)</h2>
+        <svg id="panel" viewBox="0 0 480 210" preserveAspectRatio="xMidYMid meet" aria-label="predicted skirt panel"></svg>
+        <svg id="panelShirt" class="hid" viewBox="0 0 480 210" preserveAspectRatio="xMidYMid meet" aria-label="predicted shirt schematic"></svg>
+        <div class="params" id="params"></div>
+        <div class="readout">
+          <span>Model reproduction error: <b id="rep">–</b></span>
+          <span>Simulation in the loop: <b>none</b></span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Simulation-refined examples — precomputed</h2>
+        <div class="gal" id="gal"><div class="loading">loading…</div></div>
+        <p style="font-size:.76rem;color:var(--muted);margin:9px 2px 0">Bars: <span style="color:var(--base)">learned/other start error</span> →
+          <span style="color:var(--accent)">after simulation correction</span> (16-eval budget). Lower is better; success = share
+          within 3&nbsp;cm. These are precomputed full-pipeline runs, not live.</p>
+      </div>
+    </div>
   </div>
+
   <p class="note" id="note"></p>
+  <p style="margin-top:14px;font-size:.8rem;color:var(--muted)">Other interactive figures:
+    <a href="all.html" style="color:var(--accent)">all demos</a> ·
+    <a href="studio/" style="color:var(--accent)">grid-snap studio</a> ·
+    <a href="predictor/" style="color:var(--accent)">hem predictor</a></p>
 </div>
-<p style="max-width:1180px;margin:10px auto 0;padding:0 16px;font-size:.78rem;color:#8a8f99">Other interactive figures: <a href="all.html" style="color:#2a7d55">pipeline · hem predictor · more</a></p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
+const $=s=>document.querySelector(s);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const getCSS=v=>getComputedStyle(document.body).getPropertyValue(v).trim()||'#888';
-let BUF,MAN,PAN,renderer,scene,cam,bodyMesh,garMesh,garCache={},az=0.0,el=0.08,radius,target=new THREE.Vector3();
-let G=null, cur={}, anchors={A:new THREE.Vector3(),B:new THREE.Vector3()}, raf=null;
+const svgNS='http://www.w3.org/2000/svg';
+const path=(xs,ys)=>xs.map((x,i)=>(i?'L':'M')+x.toFixed(1)+' '+ys[i].toFixed(1)).join(' ');
 
-// ------- per-garment configuration -------
-const GARMENTS={
-  skirt:{ scene:'skirt3d/scene.json', cloth:'--cloth',
-    note:'The skirt is a real cloth simulation on the body for a grid of front-hem settings. Drag a hem handle: down lengthens the front, up shortens it. Only the front hem changes — in the cloth and in the flat panels.',
-    // 2-D grid of nodes (iy,jy) over front-hem control points y1,y2
-    dof:['y1','y2'], start:{y1:-0.3,y2:-0.3},
-    handles:[['hA','y1','front-left hem'],['hB','y2','front-right hem']],
-    drag:{min:-0.9,max:-0.3,scale:0.004,invert:true},  // down(+dy) -> more negative -> longer
-    nodesFrom:m=>m.nodes,
-    nearest:(nodes,c)=>{let b=nodes[0],bd=1e9;for(const n of nodes){const d=(n.y1-c.y1)**2+(n.y2-c.y2)**2;if(d<bd){bd=d;b=n;}}return b;},
-    cellKey:n=>n.iy+'_'+n.jy, setCur:(c,n)=>{c.y1=n.y1;c.y2=n.y2;},
-    anchors:computeSkirtAnchors, panels:drawSkirtPanels,
-    readout:c=>`front-hem y1 <b>${c.y1.toFixed(2)}</b> · y2 <b>${c.y2.toFixed(2)}</b>` },
-  top:{ scene:'shirt3d_studio/scene.json', panelsFile:'shirt3d_studio/grid_panels.json', cloth:'--cloth',
-    note:'A sleeved shirt simulated over a grid of four edit parameters. Drag the neckline handle down to deepen the neck, or the sleeve handle out to lengthen the sleeve; width and back-neck are held at a modest default. The front bodice and sleeve panels redraw as you edit.',
-    dof:['sleeve_len','fc_depth'], start:{sleeve_len:0.50,fc_depth:0.45},
-    handles:[['hA','fc_depth','neckline depth'],['hB','sleeve_len','sleeve length']],
-    drag:null, // custom per-handle below
-    nodesFrom:m=>m.cells.filter(c=>c.valid),
-    nearest:(cells,c)=>{ // match sleeve_len + fc_depth indices; fix width,bc at middle index
-      const ax=MAN.axes,or=MAN.order;
-      const si=nearestIdx(ax.sleeve_len,c.sleeve_len), fi=nearestIdx(ax.fc_depth,c.fc_depth);
-      const wi=Math.floor((ax.width.length-1)/2), bi=Math.floor((ax.bc_depth.length-1)/2);
-      return cells.find(z=>z.idx[0]===si&&z.idx[1]===fi&&z.idx[2]===wi&&z.idx[3]===bi)||cells[0]; },
-    cellKey:n=>'c'+n.idx.join(''), setCur:(c,n)=>{c.sleeve_len=MAN.axes.sleeve_len[n.idx[0]];c.fc_depth=MAN.axes.fc_depth[n.idx[1]];c._key=n.idx.join('');},
-    anchors:computeTopAnchors, panels:drawTopPanels,
-    readout:c=>`sleeve length <b>${c.sleeve_len.toFixed(2)}</b> · neckline depth <b>${c.fc_depth.toFixed(2)}</b>` }
-};
-function nearestIdx(arr,v){let bi=0,bd=1e9;arr.forEach((a,i)=>{const d=Math.abs(a-v);if(d<bd){bd=d;bi=i;}});return bi;}
+/* ---------------- KRR (the learned initializer, runs here) ---------------- */
+function predict(p,xq){const Xn=p.Xn,A=p.A,mu=p.mu,sd=p.sd,ym=p.ym,ys=p.ys,gm=p.gm;
+  const din=mu.length,dout=ym.length,n=Xn.length; const z=new Float64Array(din);
+  for(let i=0;i<din;i++)z[i]=(xq[i]-mu[i])/sd[i]; const out=new Float64Array(dout);
+  for(let j=0;j<n;j++){const xn=Xn[j];let d2=0;for(let i=0;i<din;i++){const e=z[i]-xn[i];d2+=e*e;}
+    const k=Math.exp(-gm*d2),a=A[j];for(let o=0;o<dout;o++)out[o]+=k*a[o];}
+  const r=new Array(dout);for(let o=0;o<dout;o++)r[o]=out[o]*ys[o]+ym[o];return r;}
 
-// ------- geometry decode -------
-function b64buf(s){const bin=atob(s),n=bin.length,u=new Uint8Array(n);for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);return u.buffer;}
-function deq(e){const lo=MAN.bboxMin,hi=MAN.bboxMax,sx=hi[0]-lo[0],sy=hi[1]-lo[1],sz=hi[2]-lo[2];
-  const q=new Uint16Array(BUF,e.vOff,e.vCount*3),pos=new Float32Array(e.vCount*3);
-  for(let i=0;i<e.vCount;i++){pos[i*3]=lo[0]+q[i*3]/65535*sx;pos[i*3+1]=lo[1]+q[i*3+1]/65535*sy;pos[i*3+2]=lo[2]+q[i*3+2]/65535*sz;}
-  return {pos,idx:new Uint16Array(BUF,e.fOff,e.fCount*3).slice()};}
-function mkMesh(g,col,isBody){const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.BufferAttribute(g.pos,3));geo.setIndex(new THREE.BufferAttribute(g.idx,1));geo.computeVertexNormals();
-  return new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(col),roughness:isBody?0.95:0.72,metalness:0,side:isBody?THREE.FrontSide:THREE.DoubleSide}));}
-function bboxOf(pos){let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<pos.length;i+=3)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],pos[i+k]);mx[k]=Math.max(mx[k],pos[i+k]);}return{mn,mx};}
+let M, SHM, front, back, NF, NB, SKIRT, SHIRT;
+let activeG='skirt';
+let shH, shTheta, shTheta0;           // shirt descriptor, current + neutral theta
+/* ---------------- boot (hosted: fetch sibling files; offline file:// : inlined window.__ARTIFACT_DATA) ---------------- */
+const _D=window.__ARTIFACT_DATA;
+(_D ? Promise.resolve([_D.model,_D.shirt_model,_D.skirt,_D.shirt,_D.refined])
+    : Promise.all(['model.json','shirt_model.json','skirt.json','shirt.json','refined.json'].map(f=>fetch(f).then(r=>r.json()))))
+  .then(([m,shm,sk,sh,ref])=>{ M=m; SHM=shm; SKIRT=decodeWarp(sk); SHIRT=decodeWarp(sh);
+    buildGallery(ref); init3D(); initSkirt(); initShirt(); initToggle(); setGarment('skirt'); })
+  .catch(e=>{ $('#stage').innerHTML='<div class="loading">Could not load the model/data.</div>'; });
 
-// ------- GL setup (once) -------
-function ensureGL(){
-  if(renderer) return;
-  const stage=document.getElementById('stage');
-  renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); stage.appendChild(renderer.domElement);
-  scene=new THREE.Scene();
-  const dark=matchMedia('(prefers-color-scheme:dark)').matches && !document.documentElement.dataset.theme || document.documentElement.dataset.theme==='dark';
+function initToggle(){ document.querySelectorAll('#gtog button').forEach(b=>b.onclick=()=>setGarment(b.dataset.g)); }
+function setGarment(g){ activeG=g;
+  document.querySelectorAll('#gtog button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
+  $('#ed-skirt').classList.toggle('hid',g!=='skirt'); $('#ed-shirt').classList.toggle('hid',g!=='shirt');
+  $('#panel').classList.toggle('hid',g!=='skirt'); $('#panelShirt').classList.toggle('hid',g!=='shirt');
+  $('#note').innerHTML = g==='skirt' ? NOTE_SKIRT : NOTE_SHIRT;
+  recompute();
+}
+
+/* ============================================================= SKIRT editor ============================================ */
+const HX0=36,HX1=464,HY0=20,HY1=196, VMIN=42,VMAX=104;
+const hx=i=>HX0+(HX1-HX0)*i/(NF-1), hy=v=>HY1-(HY1-HY0)*(v-VMIN)/(VMAX-VMIN), hyInv=py=>VMIN+(VMAX-VMIN)*(HY1-py)/(HY1-HY0);
+function initSkirt(){ NF=M.nfront; NB=M.nback; back=M.h0.slice(NF); front=M.h0.slice(0,NF).slice();
+  buildHem(); document.querySelectorAll('[data-sk]').forEach(b=>b.onclick=()=>applySkPreset(b.dataset.sk)); }
+function buildHem(){const svg=$('#hem');let g='';
+  for(let k=0;k<=4;k++){const y=HY0+(HY1-HY0)*k/4;g+=`<line x1="${HX0}" y1="${y}" x2="${HX1}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>`;}
+  g+=`<text x="${HX0}" y="${HY0-6}" fill="var(--muted)" font-size="10" font-family="var(--mono)">front hem — drag the dots (up = shorter · down = longer)</text>`;
+  g+=`<path id="h-neutral" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="5 5"/>`;
+  g+=`<path id="h-repro" fill="none" stroke="var(--accent)" stroke-width="2.4"/>`;
+  g+=`<path id="h-target" fill="none" stroke="var(--edit)" stroke-width="2.4"/><g id="h-handles"></g>`;
+  svg.innerHTML=g; const neu=M.h0.slice(0,NF);
+  $('#h-neutral').setAttribute('d',path(neu.map((_,i)=>hx(i)),neu.map(hy)));
+  const hg=$('#h-handles');
+  for(let i=0;i<NF;i++){const c=document.createElementNS(svgNS,'circle');
+    c.setAttribute('r',i%3===0?'5.5':'3.5'); c.setAttribute('cx',hx(i)); c.setAttribute('fill','var(--edit)');
+    c.setAttribute('stroke','var(--panel)'); c.setAttribute('stroke-width','1.4'); c.style.cursor='ns-resize';
+    c.dataset.i=i; hg.appendChild(c); c.addEventListener('pointerdown',e=>startDrag(e,$('#hem'),i=>front,(i,v)=>{front[i]=clamp(v,VMIN,VMAX);},hyInv));}
+}
+function drawHem(repro){$('#h-target').setAttribute('d',path(front.map((_,i)=>hx(i)),front.map(hy)));
+  document.querySelectorAll('#h-handles circle').forEach((c,i)=>c.setAttribute('cy',hy(front[i])));
+  if(repro)$('#h-repro').setAttribute('d',path(repro.map((_,i)=>hx(i)),repro.map(hy)));}
+function applySkPreset(k){const neu=M.h0.slice(0,NF).slice(),c=(NF-1)/2;
+  if(k==='neutral')front=neu.slice();
+  else for(let i=0;i<NF;i++){const d=1-Math.abs(i-c)/c;
+    if(k==='scoop')front[i]=neu[i]-10*d; if(k==='deep')front[i]=neu[i]-18*Math.pow(d,0.7);
+    if(k==='long')front[i]=neu[i]-12; if(k==='asym')front[i]=neu[i]-15*clamp(i/(NF-1),0,1);}
+  front=front.map(v=>clamp(v,VMIN,VMAX)); drawHem(); recompute();}
+
+/* ============================================================= SHIRT editor ============================================ */
+// descriptor H(64) = 4 torso panels x [top(8)=neckline worldY, bot(8)=hem/armhole worldY].  We sculpt H directly.
+let SHROWS;   // [{svg, neck:[idx..], hem:[idx..]}] for front and back views
+const SX0=30,SX1=466,SY0=22,SY1=180;
+let SVMIN,SVMAX;
+const sx=(i,n)=>SX0+(SX1-SX0)*i/(n-1), syv=v=>SY1-(SY1-SY0)*(v-SVMIN)/(SVMAX-SVMIN), syInv=py=>SVMIN+(SVMAX-SVMIN)*(SY1-py)/(SY1-SY0);
+function initShirt(){
+  shH=SHM.h0.slice(); SVMIN=SHM.hmin-1; SVMAX=SHM.hmax+1;
+  const L=SHM.layout; // order left_ftorso,right_ftorso,left_btorso,right_btorso
+  SHROWS=[ {svg:$('#shF'), title:'Front panels (left · right)', neck:L[0].top.concat(L[1].top), hem:L[0].bot.concat(L[1].bot)},
+           {svg:$('#shB'), title:'Back panels (left · right)',  neck:L[2].top.concat(L[3].top), hem:L[2].bot.concat(L[3].bot)} ];
+  SHROWS.forEach(buildShirtView);
+  shTheta0=predict(SHM.inv,shH).map((v,i)=>clamp(v,SHM.LO[i],SHM.HI[i]));
+  document.querySelectorAll('[data-sh]').forEach(b=>b.onclick=()=>applyShPreset(b.dataset.sh));
+}
+function buildShirtView(row){const svg=row.svg;let g='';
+  for(let k=0;k<=4;k++){const y=SY0+(SY1-SY0)*k/4;g+=`<line x1="${SX0}" y1="${y}" x2="${SX1}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>`;}
+  g+=`<text x="${SX0}" y="${SY0-7}" fill="var(--muted)" font-size="10" font-family="var(--mono)">${row.title} — drag neckline (up) &amp; hem (down)</text>`;
+  g+=`<line x1="${(SX0+SX1)/2}" y1="${SY0}" x2="${(SX0+SX1)/2}" y2="${SY1}" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 4"/>`;
+  g+=`<path class="s-neu-n" fill="none" stroke="var(--base)" stroke-width="1.8" stroke-dasharray="5 5"/>`;
+  g+=`<path class="s-neu-h" fill="none" stroke="var(--base)" stroke-width="1.8" stroke-dasharray="5 5"/>`;
+  g+=`<path class="s-rep-n" fill="none" stroke="var(--accent)" stroke-width="2.2"/>`;
+  g+=`<path class="s-rep-h" fill="none" stroke="var(--accent)" stroke-width="2.2"/>`;
+  g+=`<path class="s-tgt-n" fill="none" stroke="var(--edit)" stroke-width="2.3"/>`;
+  g+=`<path class="s-tgt-h" fill="none" stroke="var(--edit)" stroke-width="2.3"/>`;
+  g+=`<g class="s-hand"></g>`;
+  svg.innerHTML=g;
+  const neu=SHM.h0;
+  const nN=row.neck.length,nH=row.hem.length;
+  svg.querySelector('.s-neu-n').setAttribute('d',path(row.neck.map((_,i)=>sx(i,nN)),row.neck.map(ix=>syv(neu[ix]))));
+  svg.querySelector('.s-neu-h').setAttribute('d',path(row.hem.map((_,i)=>sx(i,nH)),row.hem.map(ix=>syv(neu[ix]))));
+  const hg=svg.querySelector('.s-hand');
+  const addH=(ixArr,n)=>ixArr.forEach((ix,i)=>{const c=document.createElementNS(svgNS,'circle');
+    c.setAttribute('r',i%4===0?'4.6':'3.1'); c.setAttribute('cx',sx(i,n)); c.setAttribute('fill','var(--edit)');
+    c.setAttribute('stroke','var(--panel)'); c.setAttribute('stroke-width','1.3'); c.style.cursor='ns-resize';
+    c.dataset.ix=ix; hg.appendChild(c);
+    c.addEventListener('pointerdown',e=>startDrag(e,svg,()=>shH,(k,v)=>{shH[k]=clamp(v,SVMIN,SVMAX);},syInv));});
+  addH(row.neck,nN); addH(row.hem,nH);
+}
+function drawShirt(repro){SHROWS.forEach(row=>{const svg=row.svg,nN=row.neck.length,nH=row.hem.length;
+  svg.querySelector('.s-tgt-n').setAttribute('d',path(row.neck.map((_,i)=>sx(i,nN)),row.neck.map(ix=>syv(shH[ix]))));
+  svg.querySelector('.s-tgt-h').setAttribute('d',path(row.hem.map((_,i)=>sx(i,nH)),row.hem.map(ix=>syv(shH[ix]))));
+  if(repro){svg.querySelector('.s-rep-n').setAttribute('d',path(row.neck.map((_,i)=>sx(i,nN)),row.neck.map(ix=>syv(repro[ix]))));
+    svg.querySelector('.s-rep-h').setAttribute('d',path(row.hem.map((_,i)=>sx(i,nH)),row.hem.map(ix=>syv(repro[ix]))));}
+  svg.querySelectorAll('.s-hand circle').forEach(c=>c.setAttribute('cy',syv(shH[+c.dataset.ix])));});}
+// Presets are defined by a target theta and realised through the trained FORWARD model (theta->descriptor), so the
+// starting boundary is model-consistent; the user then drags individual points, which feeds the real INVERSE model.
+function applyShPreset(k){const t0=shTheta0.slice();const LO=SHM.LO,HI=SHM.HI;let t=t0.slice();
+  if(k==='vneck')      t=[Math.min(HI[0],0.95),t0[1],t0[2],t0[3]];
+  else if(k==='scoopback') t=[t0[0],Math.min(HI[1],0.92),t0[2],t0[3]];
+  else if(k==='wide')  t=[t0[0],t0[1],Math.min(HI[2],0.33),t0[3]];
+  else if(k==='crop')  t=[t0[0],t0[1],t0[2],Math.max(LO[3],0.95)];
+  // 'neutral' keeps t0
+  shH=predict(SHM.fwd,t).map(v=>clamp(v,SVMIN,SVMAX)); drawShirt(); recompute();
+}
+
+/* ---------------- shared pointer drag ---------------- */
+let dragState=null;
+function toSvgY(svg,cy){const p=svg.createSVGPoint();p.x=0;p.y=cy;return p.matrixTransform(svg.getScreenCTM().inverse()).y;}
+function startDrag(e,svg,getArr,set,inv){dragState={svg,set,inv,key:+ (e.target.dataset.i??e.target.dataset.ix)};
+  e.target.setPointerCapture(e.pointerId); addEventListener('pointermove',onDrag); addEventListener('pointerup',endDrag);}
+function onDrag(e){if(!dragState)return;const v=dragState.inv(toSvgY(dragState.svg,e.clientY));dragState.set(dragState.key,v);recompute();}
+function endDrag(){dragState=null;removeEventListener('pointermove',onDrag);removeEventListener('pointerup',endDrag);}
+
+/* ---------------- predicted 2-D panel (skirt) ---------------- */
+const PV=()=>M.panel.verts;
+function hemCurve(y1,y2){const v=PV(),p1=v[1],p2=v[2];const ex=p2[0]-p1[0],ey=p2[1]-p1[1],L=Math.hypot(ex,ey),px=-ey/L,py=ex/L;
+  return {p1,p2,c1:[p1[0]+0.35*ex+y1*L*px,p1[1]+0.35*ey+y1*L*py],c2:[p1[0]+0.65*ex+y2*L*px,p1[1]+0.65*ey+y2*L*py]};}
+function drawPanel(y1,y2){const v=PV(),xs=[v[0][0],v[1][0],v[2][0],v[3][0]];
+  const L=Math.hypot(v[2][0]-v[1][0],v[2][1]-v[1][1]),cy=[0,y1*L,y2*L];
+  const minx=Math.min(...xs)-6,maxx=Math.max(...xs)+6,miny=Math.min(...cy)-8,maxy=Math.max(...cy)+8;
+  const W=480,H=210,sx2=x=>(x-minx)/(maxx-minx)*W,sy2=y=>H-(y-miny)/(maxy-miny)*H;
+  const outline=c=>`M ${sx2(v[0][0])} ${sy2(v[0][1])} L ${sx2(v[1][0])} ${sy2(v[1][1])} C ${sx2(c.c1[0])} ${sy2(c.c1[1])} ${sx2(c.c2[0])} ${sy2(c.c2[1])} ${sx2(c.p2[0])} ${sy2(c.p2[1])} L ${sx2(v[3][0])} ${sy2(v[3][1])} Z`;
+  const base=hemCurve(-0.3,-0.3),edit=hemCurve(y1,y2);
+  let g=`<path d="${outline(base)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 4"/>`;
+  g+=`<path d="${outline(edit)}" fill="var(--edit)" fill-opacity=".07" stroke="var(--edit)" stroke-width="2.4"/>`;
+  [edit.c1,edit.c2].forEach(c=>g+=`<circle cx="${sx2(c[0])}" cy="${sy2(c[1])}" r="4.5" fill="var(--edit)" stroke="var(--panel)" stroke-width="1.4"/>`);
+  g+=`<text x="10" y="16" fill="var(--muted)" font-size="10" font-family="var(--mono)">waist</text>`;
+  g+=`<text x="10" y="${H-6}" fill="var(--muted)" font-size="10" font-family="var(--mono)">hem</text>`;
+  $('#panel').innerHTML=g;}
+
+/* ---------------- predicted shirt schematic (front silhouette from theta) ---------------- */
+function drawShirtPanel(th){const fc=th[0],bc=th[1],w=th[2],len=th[3]; // fc:0.3-1 V depth, w:0-.35 neck half-width, len:0.9-1.5
+  const W=480,H=210,cx=W/2, shY=40, shHalf=118, topY=shY, botY=shY+ (len-0.9)/(1.5-0.9)*120+95;
+  const neckHalf=22+w/0.35*58, vTip=shY+ (fc-0.3)/(1.0-0.3)*86 + 6;
+  const outline=`M ${cx-shHalf} ${shY+8} L ${cx-neckHalf} ${shY+6} Q ${cx} ${vTip+4} ${cx+neckHalf} ${shY+6} L ${cx+shHalf} ${shY+8}
+     L ${cx+shHalf-14} ${botY} L ${cx-shHalf+14} ${botY} Z`;
+  const neck=`M ${cx-neckHalf} ${shY+6} Q ${cx} ${vTip} ${cx+neckHalf} ${shY+6}`;
+  let g=`<path d="${outline}" fill="var(--cloth)" fill-opacity=".10" stroke="var(--cloth)" stroke-width="2.4"/>`;
+  g+=`<path d="${neck}" fill="none" stroke="var(--edit)" stroke-width="2.6"/>`;
+  g+=`<circle cx="${cx}" cy="${vTip}" r="4.5" fill="var(--edit)" stroke="var(--panel)" stroke-width="1.4"/>`;
+  g+=`<text x="${cx+6}" y="${vTip+2}" fill="var(--muted)" font-size="10" font-family="var(--mono)">V depth</text>`;
+  g+=`<text x="12" y="16" fill="var(--muted)" font-size="10" font-family="var(--mono)">front silhouette (schematic, from predicted θ)</text>`;
+  g+=`<text x="${cx-shHalf+16}" y="${botY-6}" fill="var(--muted)" font-size="10" font-family="var(--mono)">hem (length ${len.toFixed(2)})</text>`;
+  $('#panelShirt').innerHTML=g;}
+
+/* ---------------- params ---------------- */
+function buildParams(coords){const box=$('#params');box.innerHTML='';coords.forEach((nm,i)=>{const r=document.createElement('div');r.className='prow';
+  r.innerHTML=`<span class="nm">${nm}</span><span class="bar"><span class="fill" id="fill${i}"></span><span class="dot" id="dot${i}"></span></span><span class="val" id="val${i}">–</span>`;box.appendChild(r);});}
+function showParams(th,LO,HI,raw){th.forEach((_,i)=>{const lo=LO[i],hi=HI[i],cl=clamp(th[i],lo,hi),pct=(cl-lo)/(hi-lo)*100;
+  $('#dot'+i).style.left=pct+'%';$('#fill'+i).style.width=pct+'%';
+  $('#val'+i).innerHTML=cl.toFixed(2)+(raw&&Math.abs(raw[i]-cl)>1e-3?' <span class="flag">clip</span>':'');});}
+
+/* ---------------- main recompute (live) ---------------- */
+let lastParamsG=null;
+function recompute(){
+  if(activeG==='skirt'){
+    if(lastParamsG!=='skirt'){buildParams(M.coords);lastParamsG='skirt';}
+    const H=front.concat(back);const thRaw=predict(M.inv,H);const thCl=thRaw.map((v,i)=>clamp(v,M.LO[i],M.HI[i]));
+    const repro=predict(M.fwd,thCl); showParams(thCl,M.LO,M.HI,thRaw); drawPanel(thCl[0],thCl[1]); drawHem(repro.slice(0,NF));
+    let s=0;for(let i=0;i<NF;i++){const e=front[i]-repro[i];s+=e*e;} $('#rep').textContent=Math.sqrt(s/NF).toFixed(2)+' cm';
+  } else {
+    if(lastParamsG!=='shirt'){buildParams(SHM.coords);lastParamsG='shirt';}
+    const thRaw=predict(SHM.inv,shH);const thCl=thRaw.map((v,i)=>clamp(v,SHM.LO[i],SHM.HI[i]));
+    shTheta=thCl; const repro=predict(SHM.fwd,thCl); showParams(thCl,SHM.LO,SHM.HI,thRaw); drawShirtPanel(thCl); drawShirt(repro);
+    let s=0;for(let i=0;i<shH.length;i++){const e=shH[i]-repro[i];s+=e*e;} $('#rep').textContent=Math.sqrt(s/shH.length).toFixed(2)+' cm';
+  }
+  updateFigure();
+}
+
+/* ============================================================= 3-D figure ============================================ */
+let renderer,scene,cam,az=0.2,el=0.05,radius=260,target=new THREE.Vector3();
+let skirtMesh,baseSkirt,shirtMesh,baseShirt;
+function b64buf(s){const b=atob(s),n=b.length,u=new Uint8Array(n);for(let i=0;i<n;i++)u[i]=b.charCodeAt(i);return u.buffer;}
+function decodeWarp(MAN){const BUF=b64buf(MAN.geomB64);
+  const de=e=>{const lo=MAN.bboxMin,hi=MAN.bboxMax,sx=hi[0]-lo[0],sy=hi[1]-lo[1],sz=hi[2]-lo[2];
+    const q=new Uint16Array(BUF,e.vOff,e.vCount*3),p=new Float32Array(e.vCount*3);
+    for(let i=0;i<e.vCount;i++){p[i*3]=lo[0]+q[i*3]/65535*sx;p[i*3+1]=lo[1]+q[i*3+1]/65535*sy;p[i*3+2]=lo[2]+q[i*3+2]/65535*sz;}
+    return {pos:p,idx:new Uint16Array(BUF,e.fOff,e.fCount*3).slice(),n:e.vCount};};
+  const H=MAN.handles.map(h=>{const u=new Uint8Array(b64buf(h.wB64)),w=new Float32Array(u.length);for(let i=0;i<u.length;i++)w[i]=u[i]/255;
+    return {name:h.name,dir:h.dir,min:h.min,max:h.max,w};});
+  return {MAN,base:de(MAN.base),body:de(MAN.body),handles:H};}
+function mkMesh(pos,idx,col,isBody){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  g.setIndex(new THREE.BufferAttribute(idx,1));g.computeVertexNormals();
+  return new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:new THREE.Color(col),roughness:isBody?.95:.72,metalness:0,side:isBody?THREE.FrontSide:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));}
+function bboxOf(p){let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<p.length;i+=3)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],p[i+k]);mx[k]=Math.max(mx[k],p[i+k]);}return{mn,mx};}
+function init3D(){const stage=$('#stage');
+  renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));stage.appendChild(renderer.domElement);
+  scene=new THREE.Scene();const dark=matchMedia('(prefers-color-scheme:dark)').matches&&!document.documentElement.dataset.theme||document.documentElement.dataset.theme==='dark';
   scene.background=new THREE.Color(dark?0x20242b:0xe4e0d6);
-  scene.add(new THREE.HemisphereLight(0xffffff,0x585858,0.9));
-  const d1=new THREE.DirectionalLight(0xffffff,0.85);d1.position.set(1,1.4,1.2);scene.add(d1);
-  const d2=new THREE.DirectionalLight(0xffffff,0.35);d2.position.set(-1,0.4,-0.8);scene.add(d2);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x585858,.9));
+  const d1=new THREE.DirectionalLight(0xffffff,.85);d1.position.set(1,1.4,1.2);scene.add(d1);
+  const d2=new THREE.DirectionalLight(0xffffff,.35);d2.position.set(-1,.4,-.8);scene.add(d2);
   cam=new THREE.PerspectiveCamera(36,1,1,8000);
-  orbit(stage); resize(); addEventListener('resize',resize);
-  renderer.setAnimationLoop(renderLoop);
-}
-
-async function selectGarment(name){
-  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected', b.dataset.g===name));
-  const cfg=GARMENTS[name]; if(!cfg) return;
-  document.getElementById('note').innerHTML='<b>What you are seeing.</b> '+cfg.note;
-  const stage=document.getElementById('stage');
-  try{
-    const m=await fetch(cfg.scene).then(r=>r.json()); MAN=m; BUF=b64buf(m.geomB64);
-    PAN = cfg.panelsFile ? await fetch(cfg.panelsFile).then(r=>r.json()).catch(()=>null) : null;
-  }catch(e){ stage.querySelector('.hint').textContent='Could not load this garment.'; return; }
-  ensureGL();
-  G=cfg; cur=Object.assign({},cfg.start); garCache={};
-  if(garMesh){scene.remove(garMesh);garMesh=null;}
-  if(bodyMesh){scene.remove(bodyMesh);bodyMesh=null;}
-  const body=deq(MAN.body); bodyMesh=mkMesh(body,new THREE.Color(getCSS('--skin')),true); scene.add(bodyMesh);
-  const bb=bboxOf(body.pos); const W=bb.mx[0]-bb.mn[0],H=bb.mx[1]-bb.mn[1];
-  if(name==='top'){ target.set((bb.mn[0]+bb.mx[0])/2, bb.mn[1]+H*0.69, (bb.mn[2]+bb.mx[2])/2); radius=Math.max(W,H*0.5)*1.9; }
-  else { target.set((bb.mn[0]+bb.mx[0])/2,(bb.mn[1]+bb.mx[1])/2,(bb.mn[2]+bb.mx[2])/2); radius=Math.max(H,W)*1.55; }
-  // handle labels
-  document.getElementById('hint').textContent='drag a red handle to edit · drag background to rotate';
-  applyNearest(true);
-  bindHandles();
-}
-
-function currentNodes(){return G.nodesFrom(MAN);}
-function applyNearest(first){
-  const n=G.nearest(currentNodes(),cur); G.setCur(cur,n);
-  const key=G.cellKey(n);
-  if(garMesh)garMesh.visible=false;
-  if(!garCache[key]) garCache[key]=mkMesh(deq(n),new THREE.Color(getCSS(G.cloth)),false);
-  garMesh=garCache[key]; if(!garMesh.parent)scene.add(garMesh); garMesh.visible=true; garMesh._node=n;
-  G.anchors(); G.panels(); document.getElementById('readout').innerHTML=G.readout(cur);
-}
-
-// ------- anchors (where the handles sit) -------
-function computeSkirtAnchors(){
-  const pos=garMesh.geometry.attributes.position.array; let cx=0,n=0,zmax=-1e9,zmin=1e9;
-  for(let i=0;i<pos.length;i+=3){cx+=pos[i];n++;zmax=Math.max(zmax,pos[i+2]);zmin=Math.min(zmin,pos[i+2]);}
-  cx/=n;const zt=zmax-0.4*(zmax-zmin);let lY=1e9,rY=1e9,lp=null,rp=null;
-  for(let i=0;i<pos.length;i+=3){if(pos[i+2]<zt)continue;const x=pos[i],y=pos[i+1];
-    if(x<cx&&y<lY){lY=y;lp=[x,y,pos[i+2]];}if(x>=cx&&y<rY){rY=y;rp=[x,y,pos[i+2]];}}
-  if(lp)anchors.A.set(lp[0],lp[1]+3,lp[2]); if(rp)anchors.B.set(rp[0],rp[1]+3,rp[2]);
-}
-function computeTopAnchors(){
-  const pos=garMesh.geometry.attributes.position.array;
-  // neckline anchor: highest front-centre garment point (max y near x~0, z>0)
-  let ny=-1e9,np=null, cuf=1e9,cp=null, xmax=-1e9;
-  for(let i=0;i<pos.length;i+=3)xmax=Math.max(xmax,Math.abs(pos[i]));
-  for(let i=0;i<pos.length;i+=3){const x=pos[i],y=pos[i+1],z=pos[i+2];
-    if(z>0&&Math.abs(x)<xmax*0.22&&y>ny){ny=y;np=[x,y,z];}      // neckline centre-front
-    if(x>xmax*0.6&&y<cuf){cuf=y;cp=[x,y,z];}}                   // right sleeve cuff (lowest far-right)
-  if(np)anchors.A.set(np[0],np[1]+2,np[2]); if(cp)anchors.B.set(cp[0]+2,cp[1],cp[2]);
-}
-
-// ------- 3-D loop + handles -------
-function renderLoop(){const e=clamp(el,-0.35,1.1);
-  cam.position.set(target.x+radius*Math.sin(az)*Math.cos(e),target.y+radius*Math.sin(e),target.z+radius*Math.cos(az)*Math.cos(e));
-  cam.lookAt(target); renderer.render(scene,cam); placeHandles();}
-function placeHandles(){ if(!G)return; const r=renderer.domElement.getBoundingClientRect();
-  G.handles.forEach(([id],k)=>{const a=k===0?anchors.A:anchors.B; const v=a.clone().project(cam);
-    const x=(v.x*0.5+0.5)*r.width,y=(-v.y*0.5+0.5)*r.height; const h=document.getElementById(id);
-    h.style.left=x+'px';h.style.top=y+'px';h.style.display=(v.z<1 && a.lengthSq()>0)?'block':'none';});
-}
-function resize(){const s=document.getElementById('stage');renderer.setSize(s.clientWidth,s.clientHeight,false);cam.aspect=s.clientWidth/s.clientHeight;cam.updateProjectionMatrix();}
-function orbit(stage){let drag=false,px,py;
-  stage.addEventListener('pointerdown',e=>{if(e.target.classList.contains('handle'))return;drag=true;px=e.clientX;py=e.clientY;stage.setPointerCapture(e.pointerId);});
-  stage.addEventListener('pointermove',e=>{if(!drag)return;az-=(e.clientX-px)*0.01;el+=(e.clientY-py)*0.01;px=e.clientX;py=e.clientY;});
+  const body=SKIRT.body; scene.add(mkMesh(body.pos.slice(),body.idx,new THREE.Color(getCSS('--skin')),true));
+  baseSkirt=SKIRT.base.pos.slice(); skirtMesh=mkMesh(SKIRT.base.pos.slice(),SKIRT.base.idx,new THREE.Color(getCSS('--cloth2')),false);
+  scene.add(skirtMesh);
+  baseShirt=SHIRT.base.pos.slice(); shirtMesh=mkMesh(SHIRT.base.pos.slice(),SHIRT.base.idx,new THREE.Color(getCSS('--cloth')),false);
+  shirtMesh.scale.set(1.02,1,1.02); shirtMesh.renderOrder=1; scene.add(shirtMesh);
+  const bb=bboxOf(body.pos),W=bb.mx[0]-bb.mn[0],H=bb.mx[1]-bb.mn[1];
+  target.set((bb.mn[0]+bb.mx[0])/2,(bb.mn[1]+bb.mx[1])/2,(bb.mn[2]+bb.mx[2])/2);radius=Math.max(H,W)*1.5;
+  orbit(stage);resize();addEventListener('resize',resize);renderer.setAnimationLoop(()=>{const e=clamp(el,-.3,1);
+    cam.position.set(target.x+radius*Math.sin(az)*Math.cos(e),target.y+radius*Math.sin(e),target.z+radius*Math.cos(az)*Math.cos(e));
+    cam.lookAt(target);renderer.render(scene,cam);});}
+function resize(){const s=$('#stage');renderer.setSize(s.clientWidth,s.clientHeight,false);cam.aspect=s.clientWidth/s.clientHeight;cam.updateProjectionMatrix();}
+function orbit(stage){let drag=false,px,py;stage.addEventListener('pointerdown',e=>{drag=true;px=e.clientX;py=e.clientY;stage.setPointerCapture(e.pointerId);});
+  stage.addEventListener('pointermove',e=>{if(!drag)return;az-=(e.clientX-px)*.01;el+=(e.clientY-py)*.01;px=e.clientX;py=e.clientY;});
   stage.addEventListener('pointerup',()=>drag=false);
-  stage.addEventListener('wheel',e=>{e.preventDefault();radius=clamp(radius*(1+Math.sign(e.deltaY)*0.08),30,3000);},{passive:false});}
-function bindHandles(){
-  G.handles.forEach(([id,dofk,label],k)=>{const h=document.getElementById(id); h.title=label; h.onpointerdown=null;
-    h.addEventListener('pointerdown',e=>{e.stopPropagation();h.setPointerCapture(e.pointerId);
-      const y0=e.clientY, v0=cur[dofk];
-      const mv=ev=>{const dy=ev.clientY-y0; let nv;
-        if(dofk==='y1'||dofk==='y2'){ nv=clamp(v0 - dy*0.004, -0.9, -0.3); }
-        else if(dofk==='fc_depth'){ nv=clamp(v0 + dy*0.004, MAN.axes.fc_depth[0], MAN.axes.fc_depth[MAN.axes.fc_depth.length-1]); } // down=deeper
-        else if(dofk==='sleeve_len'){ nv=clamp(v0 - dy*0.004, MAN.axes.sleeve_len[0], MAN.axes.sleeve_len[MAN.axes.sleeve_len.length-1]); } // down=longer
-        else nv=v0;
-        cur[dofk]=nv; applyNearest(false);};
-      const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
-      addEventListener('pointermove',mv);addEventListener('pointerup',up);});
-  });
-  // stash garment name for the map
-  G.name=document.querySelector('#tabs button[aria-selected=true]').dataset.g;
+  stage.addEventListener('wheel',e=>{e.preventDefault();radius=clamp(radius*(1+Math.sign(e.deltaY)*.08),80,700);},{passive:false});}
+function warpMesh(mesh,base,W,vals){const pos=mesh.geometry.attributes.position.array;for(let i=0;i<base.length;i++)pos[i]=base[i];
+  for(const h of W.handles){const v=clamp(vals[h.name]||0,h.min,h.max);if(!v)continue;
+    const dx=h.dir[0]*v,dy=h.dir[1]*v,dz=h.dir[2]*v,w=h.w;
+    for(let i=0;i<base.length/3;i++){const wi=w[i];if(wi>0){pos[i*3]+=dx*wi;pos[i*3+1]+=dy*wi;pos[i*3+2]+=dz*wi;}}}
+  mesh.geometry.attributes.position.needsUpdate=true;mesh.geometry.computeVertexNormals();}
+function updateFigure(){ if(skirtMesh)updateSkirtFigure(); if(shirtMesh)updateShirtFigure(); }
+function updateSkirtFigure(){ if(!front)return; const h0=M.h0.slice(0,NF);
+  const seg=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=(h0[i]-front[i]);return s/(b-a);};
+  const K=1.25, L=Math.floor(NF/3), R=NF-L;
+  warpMesh(skirtMesh,baseSkirt,SKIRT,{hem_front_left:seg(0,L)*K, hem_front:seg(L,R)*K, hem_front_right:seg(R,NF)*K,
+    hem_left:seg(0,Math.floor(NF*0.15))*K*0.6, hem_right:seg(NF-Math.floor(NF*0.15),NF)*K*0.6});}
+function updateShirtFigure(){ if(!shTheta||!shTheta0)return; const t=shTheta,t0=shTheta0;
+  // predicted theta -> shirt warp handles (preview). dfc deeper => neck_front down; length => hem down; width => shoulders out.
+  const vals={ neck_front:(t[0]-t0[0])*34, neck_back:(t[1]-t0[1])*18, hem_front:(t[3]-t0[3])*40, hem_back:(t[3]-t0[3])*40,
+    shoulder_left:(t[2]-t0[2])*24, shoulder_right:(t[2]-t0[2])*24 };
+  warpMesh(shirtMesh,baseShirt,SHIRT,vals);}
+
+/* ============================================================= precomputed gallery ============================================ */
+function buildGallery(ref){const order=['skirt','shirt','pants','dress'];const box=$('#gal');box.innerHTML='';
+  let maxerr=0; order.forEach(g=>{const t=ref[g];if(!t)return;Object.values(t).forEach(v=>{if(isFinite(v.init))maxerr=Math.max(maxerr,v.init);if(isFinite(v.fit))maxerr=Math.max(maxerr,v.fit);});});
+  maxerr=Math.min(maxerr,18);
+  order.forEach(g=>{const t=ref[g];if(!t)return;const starts=['neutral','local_linear','retrieval','learned'].filter(k=>t[k]);
+    let rows=starts.map(k=>{const v=t[k];const win=k==='learned';
+      const iw=isFinite(v.init)?clamp(v.init/maxerr*100,2,100):0, fw=isFinite(v.fit)?clamp(v.fit/maxerr*100,2,100):0;
+      const itxt=isFinite(v.init)?v.init.toFixed(1):'—', ftxt=isFinite(v.fit)?v.fit.toFixed(2):'—';
+      return `<div class="lab ${win?'win':''}">${v.label}</div>
+        <div class="ib"><div class="seg init" style="width:${iw}%"></div><div class="seg fit" style="width:${fw}%"></div>
+        <div class="txt">${itxt} → <b>${ftxt}</b> cm · ${Math.round(v.succ*100)}%</div></div>`;}).join('');
+    box.insertAdjacentHTML('beforeend',`<div class="ex"><div class="top"><b style="text-transform:capitalize">${g}</b>
+      <span>init → refined (16 sims)</span></div><div class="track">${rows}</div></div>`);});
 }
 
-// ------- 2-D panels -------
-function svgFrame(id){const el=document.getElementById(id);return el;}
-function panelSVG(outline,title,opts){
-  const o=outline; let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;
-  o.forEach(p=>{minx=Math.min(minx,p[0]);maxx=Math.max(maxx,p[0]);miny=Math.min(miny,p[1]);maxy=Math.max(maxy,p[1]);});
-  const pad=8;minx-=pad;maxx+=pad;miny-=pad;maxy+=pad;const W=200,H=240;
-  const sx=x=>(x-minx)/(maxx-minx)*W, sy=y=>H-(y-miny)/(maxy-miny)*H;
-  let g=`<text x="4" y="12" font-size="9" fill="var(--muted)" font-family="var(--mono)">${title}</text>`;
-  for(let gx=Math.ceil(minx/10)*10;gx<=maxx;gx+=10)g+=`<line x1="${sx(gx).toFixed(1)}" y1="0" x2="${sx(gx).toFixed(1)}" y2="${H}" stroke="var(--grid)" stroke-width=".5"/>`;
-  for(let gy=Math.ceil(miny/10)*10;gy<=maxy;gy+=10)g+=`<line x1="0" y1="${sy(gy).toFixed(1)}" x2="${W}" y2="${sy(gy).toFixed(1)}" stroke="var(--grid)" stroke-width=".5"/>`;
-  let d='M '+o.map((p,i)=>(i?'L ':'')+sx(p[0]).toFixed(1)+' '+sy(p[1]).toFixed(1)).join(' ')+' Z';
-  g+=`<path d="${d}" fill="${opts.col}" fill-opacity="0.10" stroke="${opts.col}" stroke-width="2.2"/>`;
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g}</svg>`;
-}
-function drawSkirtPanels(){
-  const edited=(cur.y1!==-0.3||cur.y2!==-0.3);
-  document.getElementById('ptitle').textContent='Flat sewing panels (front · back)';
-  document.getElementById('panels').innerHTML=
-    skirtPanelSVG(MAN.panels.front,cur.y1,cur.y2,edited,'front hem')+
-    skirtPanelSVG(MAN.panels.back,null,null,false,'back');
-}
-function skirtPanelSVG(panel,y1,y2,edited,title){
-  const v=panel.verts,hc=panel.hem_cubic;
-  const yy1=(y1!=null)?y1:hc[0][1], yy2=(y2!=null)?y2:hc[1][1];
-  const p1=v[1],p2=v[2],ex=p2[0]-p1[0],ey=p2[1]-p1[1],L=Math.hypot(ex,ey),px=-ey/L,py=ex/L;
-  const c1=[p1[0]+0.35*ex+yy1*L*px,p1[1]+0.35*ey+yy1*L*py],c2=[p1[0]+0.65*ex+yy2*L*px,p1[1]+0.65*ey+yy2*L*py];
-  const cyd=[0,yy1,yy2].map(t=>t*L); const xs=v.map(p=>p[0]);
-  let minx=Math.min(...xs)-8,maxx=Math.max(...xs)+8,miny=Math.min(...cyd)-10,maxy=10;
-  const W=200,H=240,sx=x=>(x-minx)/(maxx-minx)*W,sy=y=>H-(y-miny)/(maxy-miny)*H,col=edited?getCSS('--edit'):getCSS('--base');
-  let g=`<text x="4" y="12" font-size="9" fill="var(--muted)" font-family="var(--mono)">${title}</text>`;
-  for(let gx=Math.ceil(minx/10)*10;gx<=maxx;gx+=10)g+=`<line x1="${sx(gx).toFixed(1)}" y1="0" x2="${sx(gx).toFixed(1)}" y2="${H}" stroke="var(--grid)" stroke-width=".5"/>`;
-  for(let gy=Math.ceil(miny/10)*10;gy<=maxy;gy+=10)g+=`<line x1="0" y1="${sy(gy).toFixed(1)}" x2="${W}" y2="${sy(gy).toFixed(1)}" stroke="var(--grid)" stroke-width=".5"/>`;
-  const d=`M ${sx(v[0][0])} ${sy(v[0][1])} L ${sx(v[1][0])} ${sy(v[1][1])} C ${sx(c1[0])} ${sy(c1[1])} ${sx(c2[0])} ${sy(c2[1])} ${sx(p2[0])} ${sy(p2[1])} L ${sx(v[3][0])} ${sy(v[3][1])} Z`;
-  g+=`<path d="${d}" fill="${col}" fill-opacity="0.10" stroke="${col}" stroke-width="2.2"/>`;
-  if(y1!=null)[c1,c2].forEach(p=>g+=`<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="4" fill="${getCSS('--edit')}" stroke="#fff" stroke-width="1.2"/>`);
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g}</svg>`;
-}
-function drawTopPanels(){
-  document.getElementById('ptitle').textContent='Flat sewing panels (front bodice · sleeve)';
-  const box=document.getElementById('panels');
-  if(!PAN||!garMesh._node){box.innerHTML='<div class="loading">panel outlines unavailable for this garment</div>';return;}
-  const idx=garMesh._node.idx, key=idx.join(''), cell=PAN.cells[key];
-  if(!cell){box.innerHTML='<div class="loading">panel outlines unavailable</div>';return;}
-  const edited=(idx[0]!==0||idx[1]!==0);               // sleeve length or neckline depth changed from the base
-  const col=edited?getCSS('--edit'):getCSS('--base');
-  const titles={right_ftorso:'front bodice',right_sleeve_f:'sleeve'};
-  box.innerHTML=PAN.keep.map(nm=>panelSVG(cell.panels[nm],titles[nm]||nm,{col})).join('');
-}
-
-// ------- boot -------
-document.querySelectorAll('#tabs button[data-g]').forEach(b=>{ if(!b.disabled) b.addEventListener('click',()=>selectGarment(b.dataset.g)); });
-if(typeof THREE==='undefined'){document.getElementById('stage').innerHTML='<div class="loading">3-D library did not load.</div>';}
-else selectGarment('skirt');
+const NOTE_SKIRT=`<b>What is live vs precomputed.</b> The hemline you drag is fed to a trained RBF kernel-ridge model that
+  outputs the four skirt-pattern controls — two front-hem points (y1,y2) and two side-seam scales (aL,aR) — in one shot,
+  with no simulation and no stored grid of drapes. That is the paper's <b>learned initialization</b>. The 3-D figure is a
+  fast preview of the target (not a cloth simulation); the 2-D panel is exact. The gallery is <b>precomputed</b>: real runs
+  of the full pipeline, where the slow black-box correction refines each start — the learned start reaches
+  0.42&nbsp;cm at 100% success, versus 6.5&nbsp;cm / 12% from neutral.`;
+const NOTE_SHIRT=`<b>What is live vs precomputed.</b> The shirt's descriptor is the registered boundary the model reads:
+  for each of the 4 torso panels, the <b>neckline</b> (upper envelope) and <b>hem/armhole</b> (lower envelope) height around
+  the body. You sculpt that boundary directly; the same trained RBF kernel-ridge model predicts the four controls —
+  front V-neck depth, back-neck depth, neck width, length — <b>live, no simulation, no grid</b>. The 3-D figure previews
+  the result; the gallery on the right is <b>precomputed</b> full-pipeline refinement (shirt learned start 0.08&nbsp;cm,
+  97% success).`;
 </script>
