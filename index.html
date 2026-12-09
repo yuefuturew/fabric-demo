@@ -78,7 +78,7 @@
         <h2>Dressed figure
           <span class="seg-tog" id="gtog"><button data-g="skirt" class="on">Edit skirt</button><button data-g="shirt">Edit shirt</button></span>
         </h2>
-        <div class="stage" id="stage"><div class="badge">3-D figure previews your target · drag background to rotate</div></div>
+        <div class="stage" id="stage"><div class="badge">skirt = nearest real drape · shirt = geometric preview · drag to rotate</div></div>
       </div>
 
       <!-- skirt editor -->
@@ -165,14 +165,14 @@ function predict(p,xq){const Xn=p.Xn,A=p.A,mu=p.mu,sd=p.sd,ym=p.ym,ys=p.ys,gm=p.
     const k=Math.exp(-gm*d2),a=A[j];for(let o=0;o<dout;o++)out[o]+=k*a[o];}
   const r=new Array(dout);for(let o=0;o<dout;o++)r[o]=out[o]*ys[o]+ym[o];return r;}
 
-let M, SHM, front, back, NF, NB, SKIRT, SHIRT;
+let M, SHM, front, back, NF, NB, SKIRT, SHIRT, GRID;
 let activeG='skirt';
 let shH, shTheta, shTheta0;           // shirt descriptor, current + neutral theta
 /* ---------------- boot (hosted: fetch sibling files; offline file:// : inlined window.__ARTIFACT_DATA) ---------------- */
 const _D=window.__ARTIFACT_DATA;
-(_D ? Promise.resolve([_D.model,_D.shirt_model,_D.skirt,_D.shirt,_D.refined])
-    : Promise.all(['model.json','shirt_model.json','skirt.json','shirt.json','refined.json'].map(f=>fetch(f).then(r=>r.json()))))
-  .then(([m,shm,sk,sh,ref])=>{ M=m; SHM=shm; SKIRT=decodeWarp(sk); SHIRT=decodeWarp(sh);
+(_D ? Promise.resolve([_D.model,_D.shirt_model,_D.skirt,_D.shirt,_D.refined,_D.skirt_grid])
+    : Promise.all(['model.json','shirt_model.json','skirt.json','shirt.json','refined.json','skirt_grid.json'].map(f=>fetch(f).then(r=>r.json()))))
+  .then(([m,shm,sk,sh,ref,grid])=>{ M=m; SHM=shm; SKIRT=decodeWarp(sk); SHIRT=decodeWarp(sh); GRID=decodeGrid(grid);
     buildGallery(ref); init3D(); initSkirt(); initShirt(); initToggle(); setGarment('skirt'); })
   .catch(e=>{ $('#stage').innerHTML='<div class="loading">Could not load the model/data.</div>'; });
 
@@ -328,6 +328,7 @@ function recompute(){
     const H=front.concat(back);const thRaw=predict(M.inv,H);const thCl=thRaw.map((v,i)=>clamp(v,M.LO[i],M.HI[i]));
     const repro=predict(M.fwd,thCl); showParams(thCl,M.LO,M.HI,thRaw); drawPanel(thCl[0],thCl[1]); drawHem(repro.slice(0,NF));
     let s=0;for(let i=0;i<NF;i++){const e=front[i]-repro[i];s+=e*e;} $('#rep').textContent=Math.sqrt(s/NF).toFixed(2)+' cm';
+    updateSkirtDrape(thCl[0],thCl[1]);
   } else {
     if(lastParamsG!=='shirt'){buildParams(SHM.coords);lastParamsG='shirt';}
     const thRaw=predict(SHM.inv,shH);const thCl=thRaw.map((v,i)=>clamp(v,SHM.LO[i],SHM.HI[i]));
@@ -339,7 +340,7 @@ function recompute(){
 
 /* ============================================================= 3-D figure ============================================ */
 let renderer,scene,cam,az=0.2,el=0.05,radius=260,target=new THREE.Vector3();
-let skirtMesh,baseSkirt,shirtMesh,baseShirt;
+let skirtMesh,shirtMesh,baseShirt,curDrape=-1;
 function b64buf(s){const b=atob(s),n=b.length,u=new Uint8Array(n);for(let i=0;i<n;i++)u[i]=b.charCodeAt(i);return u.buffer;}
 function decodeWarp(MAN){const BUF=b64buf(MAN.geomB64);
   const de=e=>{const lo=MAN.bboxMin,hi=MAN.bboxMax,sx=hi[0]-lo[0],sy=hi[1]-lo[1],sz=hi[2]-lo[2];
@@ -349,6 +350,13 @@ function decodeWarp(MAN){const BUF=b64buf(MAN.geomB64);
   const H=MAN.handles.map(h=>{const u=new Uint8Array(b64buf(h.wB64)),w=new Float32Array(u.length);for(let i=0;i<u.length;i++)w[i]=u[i]/255;
     return {name:h.name,dir:h.dir,min:h.min,max:h.max,w};});
   return {MAN,base:de(MAN.base),body:de(MAN.body),handles:H};}
+// grid of real skirt drapes, indexed by (y1,y2) — the 3-D preview snaps to the nearest one at the predicted params
+function decodeGrid(G){const BUF=b64buf(G.geomB64),lo=G.bboxMin,hi=G.bboxMax,sx=hi[0]-lo[0],sy=hi[1]-lo[1],sz=hi[2]-lo[2];
+  const nodes=G.nodes.map(n=>{const q=new Uint16Array(BUF,n.vOff,n.vCount*3),p=new Float32Array(n.vCount*3);
+    for(let i=0;i<n.vCount;i++){p[i*3]=lo[0]+q[i*3]/65535*sx;p[i*3+1]=lo[1]+q[i*3+1]/65535*sy;p[i*3+2]=lo[2]+q[i*3+2]/65535*sz;}
+    return {y1:n.y1,y2:n.y2,pos:p,idx:new Uint16Array(BUF,n.fOff,n.fCount*3).slice()};});
+  return {nodes};}
+function nearestDrape(y1,y2){let best=0,bd=1e18;GRID.nodes.forEach((n,i)=>{const d=(n.y1-y1)**2+(n.y2-y2)**2;if(d<bd){bd=d;best=i;}});return best;}
 function mkMesh(pos,idx,col,isBody){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
   g.setIndex(new THREE.BufferAttribute(idx,1));g.computeVertexNormals();
   return new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:new THREE.Color(col),roughness:isBody?.95:.72,metalness:0,side:isBody?THREE.FrontSide:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));}
@@ -362,7 +370,8 @@ function init3D(){const stage=$('#stage');
   const d2=new THREE.DirectionalLight(0xffffff,.35);d2.position.set(-1,.4,-.8);scene.add(d2);
   cam=new THREE.PerspectiveCamera(36,1,1,8000);
   const body=SKIRT.body; scene.add(mkMesh(body.pos.slice(),body.idx,new THREE.Color(getCSS('--skin')),true));
-  baseSkirt=SKIRT.base.pos.slice(); skirtMesh=mkMesh(SKIRT.base.pos.slice(),SKIRT.base.idx,new THREE.Color(getCSS('--cloth2')),false);
+  const n0=GRID.nodes[curDrape=nearestDrape(-0.28,-0.28)];
+  skirtMesh=mkMesh(n0.pos.slice(),n0.idx.slice(),new THREE.Color(getCSS('--cloth2')),false);
   scene.add(skirtMesh);
   baseShirt=SHIRT.base.pos.slice(); shirtMesh=mkMesh(SHIRT.base.pos.slice(),SHIRT.base.idx,new THREE.Color(getCSS('--cloth')),false);
   shirtMesh.scale.set(1.02,1,1.02); shirtMesh.renderOrder=1; scene.add(shirtMesh);
@@ -381,12 +390,12 @@ function warpMesh(mesh,base,W,vals){const pos=mesh.geometry.attributes.position.
     const dx=h.dir[0]*v,dy=h.dir[1]*v,dz=h.dir[2]*v,w=h.w;
     for(let i=0;i<base.length/3;i++){const wi=w[i];if(wi>0){pos[i*3]+=dx*wi;pos[i*3+1]+=dy*wi;pos[i*3+2]+=dz*wi;}}}
   mesh.geometry.attributes.position.needsUpdate=true;mesh.geometry.computeVertexNormals();}
-function updateFigure(){ if(skirtMesh)updateSkirtFigure(); if(shirtMesh)updateShirtFigure(); }
-function updateSkirtFigure(){ if(!front)return; const h0=M.h0.slice(0,NF);
-  const seg=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=(h0[i]-front[i]);return s/(b-a);};
-  const K=1.25, L=Math.floor(NF/3), R=NF-L;
-  warpMesh(skirtMesh,baseSkirt,SKIRT,{hem_front_left:seg(0,L)*K, hem_front:seg(L,R)*K, hem_front_right:seg(R,NF)*K,
-    hem_left:seg(0,Math.floor(NF*0.15))*K*0.6, hem_right:seg(NF-Math.floor(NF*0.15),NF)*K*0.6});}
+function updateFigure(){ if(shirtMesh)updateShirtFigure(); }
+// snap the 3-D skirt to the nearest REAL precomputed drape at the predicted (y1,y2)
+function updateSkirtDrape(y1,y2){ if(!skirtMesh||!GRID)return; const i=nearestDrape(y1,y2); if(i===curDrape)return; curDrape=i;
+  const n=GRID.nodes[i], g=skirtMesh.geometry;
+  g.setAttribute('position',new THREE.BufferAttribute(n.pos.slice(),3));
+  g.setIndex(new THREE.BufferAttribute(n.idx.slice(),1)); g.computeVertexNormals();}
 function updateShirtFigure(){ if(!shTheta||!shTheta0)return; const t=shTheta,t0=shTheta0;
   // predicted theta -> shirt warp handles (preview). dfc deeper => neck_front down; length => hem down; width => shoulders out.
   const vals={ neck_front:(t[0]-t0[0])*34, neck_back:(t[1]-t0[1])*18, hem_front:(t[3]-t0[3])*40, hem_back:(t[3]-t0[3])*40,
@@ -411,8 +420,10 @@ function buildGallery(ref){const order=['skirt','shirt','pants','dress'];const b
 
 const NOTE_SKIRT=`<b>What is live vs precomputed.</b> The hemline you drag is fed to a trained RBF kernel-ridge model that
   outputs the four skirt-pattern controls — two front-hem points (y1,y2) and two side-seam scales (aL,aR) — in one shot,
-  with no simulation and no stored grid of drapes. That is the paper's <b>learned initialization</b>. The 3-D figure is a
-  fast preview of the target (not a cloth simulation); the 2-D panel is exact. The gallery is <b>precomputed</b>: real runs
+  with no simulation and no stored grid of drapes. That is the paper's <b>learned initialization</b>. The 2-D panel is exact;
+  the 3-D skirt shows the <b>nearest real precomputed drape</b> at the predicted (y1,y2), so it snaps between genuine cloth
+  simulations as you drag (the model only has these two front-hem DOF plus two side scales, so fine point-by-point detail
+  collapses onto them by design). The gallery is <b>precomputed</b>: real runs
   of the full pipeline, where the slow black-box correction refines each start — the learned start reaches
   0.42&nbsp;cm at 100% success, versus 6.5&nbsp;cm / 12% from neutral.`;
 const NOTE_SHIRT=`<b>What is live vs precomputed.</b> The shirt's descriptor is the registered boundary the model reads:
